@@ -17,13 +17,15 @@ import {
   iniciarCosto,
   renovarBloqueoCosto,
   obtenerEstadoConteoCompartido,
-  obtenerResumenConteoCompartido
+  obtenerResumenConteoCompartido,
+  guardarMetricasTiempoConteo
 } from '../../services/costos'
 
 import ConteoAuditor from './ConteoAuditor'
 import ScrollableTable from '../../components/ScrollableTable'
 import AuditorCostos from './AuditorCostos'
 import ValidationNotice from '../../components/ValidationNotice'
+import { crearSesionMetricasConteo, activarItemMedido, registrarEventoItem, detenerItemActivo, finalizarSesionMetricasConteo } from '../../utils/metricasConteo'
 
 // ==========================================================
 // BORRADOR GENERAL
@@ -573,6 +575,7 @@ function AuditorDashboard() {
   })
 
   const [busqueda, setBusqueda] = useState('')
+  const metricasSesionRef = useRef(null)
   const [filtroFactorModificado, setFiltroFactorModificado] = useState('todos')
   const [versionLimpieza, setVersionLimpieza] = useState(0)
   const [restauracionRealizada, setRestauracionRealizada] = useState(false)
@@ -594,6 +597,42 @@ function AuditorDashboard() {
   const [pendientesOffline, setPendientesOffline] = useState(0)
   const apoyoCostoId = costoSeleccionado?.id
   const apoyoNumeroConteo = costoSeleccionado?.conteo_habilitado
+
+  useEffect(() => {
+    if (!costoSeleccionado?.id) metricasSesionRef.current = null
+    else if (!loadingDetalles) metricasSesionRef.current = crearSesionMetricasConteo()
+  }, [costoSeleccionado?.id, costoSeleccionado?.conteo_habilitado, loadingDetalles])
+
+  useEffect(() => {
+    const sesion = metricasSesionRef.current
+    if (!sesion) return undefined
+    const timer = window.setTimeout(() => {
+      const texto = busqueda.trim().toLowerCase()
+      let coincidencias = texto ? detalles.filter(detalle => String(detalle.sku || '').toLowerCase().includes(texto) || String(detalle.descripcion || '').toLowerCase().includes(texto) || String(detalle.ubicacion || '').toLowerCase().includes(texto)) : []
+      if (filtroFactorModificado !== 'todos') {
+        coincidencias = coincidencias.filter(detalle => {
+          const plantilla = Number(detalle.factor) > 0 ? Number(detalle.factor) : 1
+          const actual = borradores[detalle.id]?.factor ?? plantilla
+          const modificado = Number.isFinite(Number(actual)) && Number(actual) !== plantilla
+          return filtroFactorModificado === 'modificados' ? modificado : !modificado
+        })
+      }
+      if (texto && coincidencias.length === 1) activarItemMedido(sesion, coincidencias[0].id, coincidencias[0].sku)
+      else detenerItemActivo(sesion)
+    }, 300)
+    return () => window.clearTimeout(timer)
+  }, [busqueda, detalles, borradores, filtroFactorModificado, costoSeleccionado?.id])
+
+  function manejarMedicionItem(detalle, evento) {
+    if (metricasSesionRef.current) registrarEventoItem(metricasSesionRef.current, detalle.id, detalle.sku, evento)
+  }
+
+  function registrarMetricasGuardadas(costoId, numero, totalLineas) {
+    if (!metricasSesionRef.current) return
+    const metricas = finalizarSesionMetricasConteo(metricasSesionRef.current, totalLineas)
+    void guardarMetricasTiempoConteo(costoId, numero, metricas)
+      .catch(errorMetricas => console.warn('No se pudieron guardar las metricas; el conteo se guardo correctamente:', errorMetricas))
+  }
 
   useEffect(() => {
     if (!apoyoGuardadoPendiente || apoyoConteoCompletado || !apoyoCostoId) return undefined
@@ -1461,6 +1500,7 @@ function AuditorDashboard() {
       }
 
       if (respuestaGuardado.esperando_segundo) {
+        registrarMetricasGuardadas(costoSeleccionado.id, numeroConteo, detallesParaGuardar.length)
         setApoyoGuardadoPendiente(true)
         return
       }
@@ -1475,6 +1515,8 @@ function AuditorDashboard() {
           'La cantidad de líneas guardadas no coincide con las enviadas. Verifica el costo antes de continuar.'
         )
       }
+
+      registrarMetricasGuardadas(costoSeleccionado.id, numeroConteo, detallesParaGuardar.length)
 
       // ------------------------------------------------------
       // INTERPRETAR EL RESULTADO REAL DEL SERVIDOR
@@ -1979,6 +2021,7 @@ function AuditorDashboard() {
                           numeroConteo={numeroConteo}
                           validando={guardandoCosto}
                           onCambio={manejarCambio}
+                          onMedicion={manejarMedicionItem}
                         />
                       </td>
                       <td className="auditor-result-cell">

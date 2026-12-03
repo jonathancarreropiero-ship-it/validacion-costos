@@ -51,6 +51,94 @@ function obtenerCambiosFactor(detalles, conteos) {
   });
 }
 
+function formatoDuracionMetricas(ms) {
+  if (!Number.isFinite(Number(ms)) || Number(ms) < 0) return "—";
+  const totalSegundos = Math.round(Number(ms) / 1000);
+  const minutos = Math.floor(totalSegundos / 60);
+  const segundos = totalSegundos % 60;
+  return minutos ? String(minutos) + " min " + String(segundos) + " s" : String(segundos) + " s";
+}
+
+function MetricasConteoContenido({ metricas, conteos, enProceso }) {
+  const sesiones = Array.isArray(metricas?.sesiones) ? metricas.sesiones : [];
+  const items = sesiones.flatMap(sesion => (Array.isArray(sesion.items) ? sesion.items : []).map(item => ({
+    ...item,
+    numeroConteo: Number(sesion.numero_conteo),
+    usuarioId: sesion.usuario_id,
+    email: conteos.find(conteo => String(conteo.auditor_id) === String(sesion.usuario_id))?.auditor_email || ("Usuario " + String(sesion.usuario_id || "").slice(0, 8))
+  })));
+  const duracionTotal = sesiones.reduce((suma, sesion) => suma + Number(sesion.duracion_ms || 0), 0);
+  const lineasMedidas = sesiones.reduce((suma, sesion) => suma + Number(sesion.lineas_medidas || 0), 0);
+  const productividad = duracionTotal > 0 ? lineasMedidas / (duracionTotal / 60000) : null;
+  const promedioSku = lineasMedidas > 0 ? duracionTotal / lineasMedidas : null;
+  const maxDuracion = Math.max(1, ...[1, 2, 3].map(numero => sesiones
+    .filter(sesion => Number(sesion.numero_conteo) === numero)
+    .reduce((maximo, sesion) => Math.max(maximo, Number(sesion.duracion_ms || 0)), 0)));
+
+  return (
+    <div className="metricas-conteo-body">
+      {sesiones.length === 0 ? (
+        <div className="metricas-conteo-empty">
+          <strong>{enProceso ? "Aún no hay mediciones guardadas" : "No hay mediciones registradas"}</strong>
+          <span>{enProceso ? "Las estadísticas se actualizarán conforme se guarden los conteos." : "Los conteos anteriores a esta función no tienen tiempos por usuario o por SKU."}</span>
+        </div>
+      ) : (
+        <>
+          <div className="metricas-conteo-kpis">
+            <article><span>Tiempo registrado</span><strong>{formatoDuracionMetricas(duracionTotal)}</strong><small>Suma del tiempo de trabajo de los participantes</small></article>
+            <article><span>Productividad</span><strong>{productividad === null ? "—" : String(productividad.toFixed(1)) + " SKU/min"}</strong><small>{lineasMedidas} líneas medidas entre el tiempo registrado</small></article>
+            <article><span>Tiempo promedio por SKU</span><strong>{promedioSku === null ? "—" : formatoDuracionMetricas(promedioSku)}</strong><small>Tiempo medido desde el resultado único de búsqueda</small></article>
+          </div>
+
+          <section className="metricas-conteo-section">
+            <h3>Rendimiento por conteo</h3>
+            <div className="metricas-conteo-chart">
+              {[1, 2, 3].map(numero => {
+                const sesionesConteo = sesiones.filter(sesion => Number(sesion.numero_conteo) === numero);
+                const tiempo = sesionesConteo.reduce((maximo, sesion) => Math.max(maximo, Number(sesion.duracion_ms || 0)), 0);
+                const resultados = conteos.filter(conteo => Number(conteo.numero_conteo) === numero);
+                const conformes = resultados.filter(conteo => String(conteo.resultado || "").trim().toLowerCase() === "conforme").length;
+                const efectividad = resultados.length ? (conformes / resultados.length) * 100 : null;
+                const width = sesionesConteo.length ? Math.max(4, (tiempo / maxDuracion) * 100) : 0;
+                return (
+                  <article className="metricas-conteo-chart-row" key={numero}>
+                    <div className="metricas-conteo-chart-label"><strong>Conteo {numero}</strong><span>{sesionesConteo.length ? formatoDuracionMetricas(tiempo) : "Sin medición"}{efectividad !== null ? " · Efectividad " + String(efectividad.toFixed(0)) + "%" : ""}</span></div>
+                    <div className="metricas-conteo-track"><span style={{ width: String(width) + "%" }} /></div>
+                    {efectividad !== null && <div className="metricas-conteo-effectiveness"><span style={{ width: String(efectividad) + "%" }} /></div>}
+                    {sesionesConteo.length > 0 && (
+                      <div className="metricas-conteo-participantes">
+                        {sesionesConteo.map(sesion => {
+                          const usuario = conteos.find(conteo => String(conteo.auditor_id) === String(sesion.usuario_id))?.auditor_email || ("Usuario " + String(sesion.usuario_id || "").slice(0, 8));
+                          return <span key={String(numero) + "-" + String(sesion.usuario_id)}>{usuario}: {formatoDuracionMetricas(sesion.duracion_ms)} · {Number(sesion.lineas_medidas || 0)} líneas</span>;
+                        })}
+                      </div>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
+          </section>
+
+          <section className="metricas-conteo-section">
+            <h3>Tiempo medido por SKU <span>{items.length} SKU con medición</span></h3>
+            {items.length === 0 ? (
+              <p className="metricas-conteo-no-items">No se registraron búsquedas que dejaran un único SKU filtrado.</p>
+            ) : (
+              <div className="metricas-conteo-items-table">
+                <div className="metricas-conteo-items-head"><span>SKU</span><span>Conteo</span><span>Usuario</span><span>Tiempo</span></div>
+                {items.sort((a, b) => Number(b.duracion_ms || 0) - Number(a.duracion_ms || 0)).map((item, index) => (
+                  <div className="metricas-conteo-items-row" key={String(item.numeroConteo) + "-" + String(item.detalle_id) + "-" + String(item.usuarioId) + "-" + String(index)}>
+                    <strong>{item.sku || "—"}</strong><span>Conteo {item.numeroConteo}</span><span>{item.email}</span><strong>{formatoDuracionMetricas(item.duracion_ms)}</strong>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </>
+      )}
+    </div>
+  );
+}
 export default function DetalleCosto({ costo, onVolver }) {
   const [detalles, setDetalles] = useState([]);
   const [conteos, setConteos] = useState([]);
@@ -64,7 +152,11 @@ export default function DetalleCosto({ costo, onVolver }) {
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState("");
   const [exportando, setExportando] = useState(false);
-  const [errorExportacion, setErrorExportacion] = useState("");
+  const [errorExportacion, setErrorExportacion] = useState("")
+  const [modalMetricasAbierto, setModalMetricasAbierto] = useState(false)
+  const [cargandoMetricas, setCargandoMetricas] = useState(false)
+  const [metricasConteo, setMetricasConteo] = useState(null)
+  const [errorMetricas, setErrorMetricas] = useState("")
 
   const [filtro, setFiltro] = useState("todos");
   const [modalFactoresAbierto, setModalFactoresAbierto] = useState(false);
@@ -254,6 +346,23 @@ export default function DetalleCosto({ costo, onVolver }) {
     }
     notificarCambioCosto(costo.id, 'no_manifestados_habilitados')
     await cargarDetalle();
+  }
+
+  async function abrirMetricasConteo() {
+    setModalMetricasAbierto(true)
+    setErrorMetricas('')
+
+    setCargandoMetricas(true)
+    try {
+      const { data, error: errorConsulta } = await supabase.rpc('obtener_metricas_tiempo_conteo_admin', { p_costo_id: Number(costo.id) })
+      if (errorConsulta) throw errorConsulta
+      setMetricasConteo(data || null)
+    } catch (errorConsulta) {
+      console.error('Error consultando metricas del conteo:', errorConsulta)
+      setErrorMetricas(errorConsulta?.message || 'No se pudieron cargar las estadisticas. Verifica que la migracion de metricas este aplicada.')
+    } finally {
+      setCargandoMetricas(false)
+    }
   }
 
   useEffect(() => {
@@ -880,6 +989,9 @@ export default function DetalleCosto({ costo, onVolver }) {
             </div>
 
             <div className="detalle-export-actions">
+              <button type="button" className="detalle-metricas-button" onClick={abrirMetricasConteo}>
+                Estadísticas del conteo
+              </button>
               <button
                 type="button"
                 className="detalle-export-button"
@@ -894,6 +1006,24 @@ export default function DetalleCosto({ costo, onVolver }) {
 
         </div>
       </header>
+
+      {modalMetricasAbierto && (
+        <div className='metricas-conteo-backdrop' role='presentation' onClick={event => { if (event.target === event.currentTarget) setModalMetricasAbierto(false) }}>
+          <section className='metricas-conteo-modal' role='dialog' aria-modal='true' aria-labelledby='metricas-conteo-title'>
+            <header className='metricas-conteo-header'>
+              <div><span>ANÁLISIS DEL COSTO</span><h2 id='metricas-conteo-title'>Estadísticas del conteo {costo?.numero_costo}</h2></div>
+              <button type='button' onClick={() => setModalMetricasAbierto(false)} aria-label='Cerrar estadísticas'>×</button>
+            </header>
+            {cargandoMetricas ? (
+              <div className='metricas-conteo-loading'><span className='metricas-conteo-spinner' /> Cargando mediciones…</div>
+            ) : errorMetricas ? (
+              <div className='metricas-conteo-error' role='alert'>{errorMetricas}</div>
+            ) : (
+              <MetricasConteoContenido metricas={metricasConteo} conteos={conteos} enProceso={costo?.estado !== "terminado"} />
+            )}
+          </section>
+        </div>
+      )}
 
       {modalFactoresAbierto && (
         <div

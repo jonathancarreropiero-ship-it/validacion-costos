@@ -5,6 +5,7 @@ export default function CountQuantityEditor({
   onCambiar,
   onAgregar,
   onEliminar,
+  onMedicion,
   disabled = false,
   etiqueta = 'Cantidad'
 }) {
@@ -21,6 +22,7 @@ export default function CountQuantityEditor({
       setAbierto(true)
       return
     }
+    onMedicion?.({ tipo: 'agregar', valores: items })
     onAgregar()
   }
 
@@ -33,7 +35,13 @@ export default function CountQuantityEditor({
           inputMode="decimal"
           className="count-quantity-input"
           value={items[indiceVisible] ?? ''}
-          onChange={event => onCambiar(indiceVisible, event.target.value)}
+          onFocus={() => onMedicion?.({ tipo: 'iniciar' })}
+          onBlur={() => onMedicion?.({ tipo: 'confirmar', valores: items })}
+          onChange={event => {
+            const valor = event.target.value
+            onCambiar(indiceVisible, valor)
+            onMedicion?.({ tipo: 'cantidad', valores: items.map((item, index) => index === indiceVisible ? valor : item) })
+          }}
           placeholder={etiqueta}
           aria-label={`${etiqueta}, item ${items.length}`}
           disabled={disabled}
@@ -81,12 +89,21 @@ export default function CountQuantityEditor({
                     type="text"
                     inputMode="decimal"
                     value={cantidad ?? ''}
-                    onChange={event => onCambiar(index, event.target.value)}
+                    onFocus={() => onMedicion?.({ tipo: 'iniciar' })}
+                    onBlur={() => onMedicion?.({ tipo: 'confirmar', valores: items })}
+                    onChange={event => {
+                      const valor = event.target.value
+                      onCambiar(index, valor)
+                      onMedicion?.({ tipo: 'cantidad', valores: items.map((item, itemIndex) => itemIndex === index ? valor : item) })
+                    }}
                     disabled={disabled}
                   />
                   <button
                     type="button"
-                    onClick={() => onEliminar(index)}
+                    onClick={() => {
+                      onMedicion?.({ tipo: 'eliminar' })
+                      onEliminar(index)
+                    }}
                     disabled={disabled || items.length === 1}
                     aria-label={`Eliminar item ${index + 1}`}
                   >
@@ -96,7 +113,7 @@ export default function CountQuantityEditor({
               ))}
             </div>
             <footer className="count-items-modal-footer">
-              <button type="button" className="count-items-add-modal" onClick={onAgregar} disabled={disabled}>+ Agregar item</button>
+              <button type="button" className="count-items-add-modal" onClick={() => { onMedicion?.({ tipo: 'agregar', valores: items }); onAgregar() }} disabled={disabled}>+ Agregar item</button>
               <span>Total parcial: {suma === null ? 'Completa los items' : new Intl.NumberFormat('es-PE', { maximumFractionDigits: 4 }).format(suma)}</span>
               <button type="button" className="count-items-done" onClick={() => setAbierto(false)}>Listo</button>
             </footer>

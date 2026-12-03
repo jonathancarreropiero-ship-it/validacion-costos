@@ -55,7 +55,8 @@ function ConteoAuditor({
   costoId,
   usuarioId,
   validando = false,
-  onCambio
+  onCambio,
+  onMedicion
 }) {
 
   const [cantidades, setCantidades] = useState([''])
@@ -541,6 +542,7 @@ const esNumeroPermitido = valor => {
             onCambiar={cambiarCantidad}
             onAgregar={agregarCantidad}
             onEliminar={eliminarCantidad}
+            onMedicion={evento => onMedicion?.(detalle, evento)}
             disabled={validando}
             etiqueta="Cantidad"
           />

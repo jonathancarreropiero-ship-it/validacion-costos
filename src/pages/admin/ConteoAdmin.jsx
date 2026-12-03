@@ -6,7 +6,8 @@ import {
   guardarConteoCosto,
   obtenerEstadoConteoCompartido,
   obtenerResumenConteoCompartido,
-  renovarBloqueoCosto
+  renovarBloqueoCosto,
+  guardarMetricasTiempoConteo
 } from '../../services/costos'
 
 import { supabase } from '../../supabaseClient'
@@ -15,6 +16,7 @@ import { estaOnline, escucharConexion } from '../../services/offlineStorage'
 import ValidationNotice from '../../components/ValidationNotice'
 import CountQuantityEditor from '../../components/CountQuantityEditor'
 import ScrollableTable from '../../components/ScrollableTable'
+import { crearSesionMetricasConteo, activarItemMedido, registrarEventoItem, detenerItemActivo, finalizarSesionMetricasConteo } from '../../utils/metricasConteo'
 
 
 
@@ -45,11 +47,16 @@ function ConteoAdmin({
   const [usuarioId, setUsuarioId] = useState(usuarioIdInicial || null)
   const [conexionOnline, setConexionOnline] = useState(estaOnline())
   const onVolverRef = useRef(onVolver)
+  const metricasSesionRef = useRef(null)
 
   useEffect(() => {
     onVolverRef.current = onVolver
   }, [onVolver])
 
+
+  useEffect(() => {
+    if (!cargando) metricasSesionRef.current = crearSesionMetricasConteo()
+  }, [cargando, costo?.id, numeroConteo])
 
   // ==========================================================
   // CLAVE DEL BORRADOR
@@ -817,6 +824,10 @@ function ConteoAdmin({
           detallesParaGuardar
         )
 
+      const metricas = finalizarSesionMetricasConteo(metricasSesionRef.current, detallesParaGuardar.length)
+      void guardarMetricasTiempoConteo(costo.id, numeroConteo, metricas)
+        .catch(errorMetricas => console.warn('No se pudieron guardar las metricas; el conteo se guardo correctamente:', errorMetricas))
+
       if (resultado?.esperando_segundo) {
         setApoyoGuardadoPendiente(true)
         return
@@ -952,6 +963,23 @@ function ConteoAdmin({
       ]
     )
 
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const texto = busqueda.trim()
+      if (texto && detallesFiltrados.length === 1) {
+        const detalle = detallesFiltrados[0]
+        activarItemMedido(metricasSesionRef.current, detalle.id, detalle.sku)
+      } else {
+        detenerItemActivo(metricasSesionRef.current)
+      }
+    }, 300)
+    return () => window.clearTimeout(timer)
+  }, [busqueda, detallesFiltrados])
+
+  function manejarMedicionItem(detalle, evento) {
+    registrarEventoItem(metricasSesionRef.current, detalle.id, detalle.sku, evento)
+  }
 
   // ==========================================================
   // RESUMEN
@@ -1291,6 +1319,7 @@ function ConteoAdmin({
                           onCambiar={(index, valor) => cambiarCantidad(detalle.id, index, valor)}
                           onAgregar={() => agregarCantidad(detalle.id)}
                           onEliminar={index => eliminarCantidad(detalle.id, index)}
+                          onMedicion={evento => manejarMedicionItem(detalle, evento)}
                           disabled={guardando}
                           etiqueta="Cantidad"
                         />

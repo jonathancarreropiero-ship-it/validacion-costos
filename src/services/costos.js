@@ -957,3 +957,18 @@ export async function obtenerDetallesCostoAdmin(
 
   return data ?? []
 }
+
+export async function guardarMetricasTiempoConteo(costoId, numeroConteo, metricas) {
+  if (!costoId || !metricas) return null
+  const { data, error } = await supabase.rpc('registrar_metricas_tiempo_conteo', {
+    p_costo_id: Number(costoId),
+    p_numero_conteo: Number(numeroConteo),
+    p_iniciado_en: metricas.iniciadoEn,
+    p_finalizado_en: metricas.finalizadoEn,
+    p_duracion_ms: Math.round(Number(metricas.duracionMs) || 0),
+    p_lineas_medidas: Math.max(0, Number(metricas.lineasMedidas) || 0),
+    p_items: Array.isArray(metricas.items) ? metricas.items : []
+  })
+  if (error) throw error
+  return data
+}
