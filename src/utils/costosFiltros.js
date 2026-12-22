@@ -61,3 +61,14 @@ export function filtrarListaCostos(costos, { busqueda, fecha, modoFecha, estado,
     return true
   })
 }
+
+export function formatoHoraCosto(valor) {
+  if (!valor) return '—'
+  const fecha = new Date(valor)
+  if (Number.isNaN(fecha.getTime())) return '—'
+  return new Intl.DateTimeFormat('es-PE', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23'
+  }).format(fecha)
+}

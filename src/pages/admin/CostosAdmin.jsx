@@ -13,7 +13,7 @@ import {
 import StatusBadge from '../../components/StatusBadge'
 import CostListFilters from '../../components/CostListFilters'
 import ScrollableTable from '../../components/ScrollableTable'
-import { filtrarListaCostos, formatoFechaCosto } from '../../utils/costosFiltros'
+import { filtrarListaCostos, formatoFechaCosto, formatoHoraCosto } from '../../utils/costosFiltros'
 import { escucharCambiosCostos, notificarCambioCosto } from '../../services/sincronizacionCostos'
 
 import DetalleCosto from './DetalleCosto'
@@ -1445,8 +1445,8 @@ function CostosAdmin({ usuarioId }) {
                     </div>
                   </td>
 
-                  <td><span className="cost-date-value">{formatoFechaCosto(costo.created_at)}</span></td>
-                  <td><span className="cost-date-value">{formatoFechaCosto(costo.fecha_realizado)}</span></td>
+                  <td><span className="cost-date-value">{formatoFechaCosto(costo.created_at)}<small className="cost-date-time">{formatoHoraCosto(costo.created_at)}</small></span></td>
+                  <td><span className="cost-date-value">{formatoFechaCosto(costo.fecha_realizado)}<small className="cost-date-time">{formatoHoraCosto(costo.fecha_realizado)}</small></span></td>
 
 
                   {/* ESTADO */}

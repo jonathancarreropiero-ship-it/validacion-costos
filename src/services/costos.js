@@ -210,42 +210,52 @@ export async function obtenerCostosAuditor() {
     .then(() => supabase.rpc('estados_validacion_apoyo_costos'))
     .catch(error => ({ data: null, error }))
 
-  // El RPC entrega únicamente el resumen necesario para la lista, sin abrir
-  // el acceso auditor a todos los registros de detalle por medio de la vista.
-  const { data: conteos, error: errorConteos } = await supabase.rpc('resumen_conteos_auditor')
-  if (errorConteos) throw errorConteos
+  // Este RPC solo devuelve agregados por costo y número de conteo. Permite
+  // mostrar el resultado sin exponer líneas ni SKU de costos ajenos.
+  let { data: conteos, error: errorConteos } = await supabase.rpc('resumen_resultados_costos_auditor')
+  if (errorConteos) {
+    // Si el RPC nuevo aún no se instaló, conserva la lista anterior mientras
+    // se aplica la migración. El RPC anterior no incluye resultados de otros.
+    const { data: conteosAnteriores, error: errorAnterior } = await supabase.rpc('resumen_conteos_auditor')
+    if (errorAnterior) throw errorConteos
 
-  // 5. Agrupar los números de conteo registrados.
-  const conteosPorCosto = new Map()
-
-  for (const conteo of conteos) {
-    const costoId = conteo.costo_id
-
-    if (costoId == null) continue
-
-    const clave = String(costoId)
-
-    if (!conteosPorCosto.has(clave)) {
-      conteosPorCosto.set(clave, new Set())
+    const resumenesAnteriores = new Map()
+    for (const conteo of conteosAnteriores || []) {
+      const clave = `${conteo.costo_id}:${conteo.numero_conteo}`
+      let resumen = resumenesAnteriores.get(clave)
+      if (!resumen) {
+        resumen = {
+          costo_id: conteo.costo_id,
+          numero_conteo: Number(conteo.numero_conteo),
+          lineas_evaluadas: 0,
+          lineas_con_diferencia: 0,
+          lineas_conformes: 0,
+          fecha_realizado: null
+        }
+        resumenesAnteriores.set(clave, resumen)
+      }
+      resumen.lineas_evaluadas += 1
+      if (conteo.created_at && (!resumen.fecha_realizado || conteo.created_at > resumen.fecha_realizado)) {
+        resumen.fecha_realizado = conteo.created_at
+      }
+      const resultado = String(conteo.resultado || '').trim().toLowerCase().replace(/[\s-]+/g, '_')
+      if (resultado === 'diferencia' || resultado === 'no_conforme') resumen.lineas_con_diferencia += 1
+      else if (resultado === 'conforme') resumen.lineas_conformes += 1
     }
-
-    conteosPorCosto.get(clave).add(
-      Number(conteo.numero_conteo)
-    )
+    conteos = [...resumenesAnteriores.values()]
   }
 
-  // 6. Resumir cada conteo. Los conteos posteriores pueden incluir solo
-  // las líneas con diferencia del conteo anterior, no todas las líneas base.
+  const conteosPorCosto = new Map()
   const resultadosPorConteoCosto = new Map()
   const resultadoPorCosto = new Map()
 
-  for (const conteo of conteos) {
-    const costoId = conteo.costo_id
+  for (const conteo of conteos || []) {
+    if (conteo.costo_id == null) continue
 
-    if (costoId == null) continue
-
-    const clave = String(costoId)
+    const clave = String(conteo.costo_id)
     const numeroConteo = Number(conteo.numero_conteo)
+    if (!conteosPorCosto.has(clave)) conteosPorCosto.set(clave, new Set())
+    conteosPorCosto.get(clave).add(numeroConteo)
 
     let resultadosPorNumero = resultadosPorConteoCosto.get(clave)
     if (!resultadosPorNumero) {
@@ -253,27 +263,14 @@ export async function obtenerCostosAuditor() {
       resultadosPorConteoCosto.set(clave, resultadosPorNumero)
     }
 
-    if (!resultadosPorNumero.has(numeroConteo)) {
-      resultadosPorNumero.set(numeroConteo, {
-        numeroConteo,
-        lineasConDiferencia: 0,
-        lineasConformes: 0,
-        lineasEvaluadas: 0,
-        fechaRealizado: null
-      })
+    const resumen = {
+      numeroConteo,
+      lineasConDiferencia: Number(conteo.lineas_con_diferencia || 0),
+      lineasConformes: Number(conteo.lineas_conformes || 0),
+      lineasEvaluadas: Number(conteo.lineas_evaluadas || 0),
+      fechaRealizado: conteo.fecha_realizado || null
     }
-
-    const resumen = resultadosPorNumero.get(numeroConteo)
-    if (conteo.created_at && (!resumen.fechaRealizado || conteo.created_at > resumen.fechaRealizado)) {
-      resumen.fechaRealizado = conteo.created_at
-    }
-    resumen.lineasEvaluadas += 1
-    const resultadoConteo = String(conteo.resultado || '').trim().toLowerCase().replace(/[\s-]+/g, '_')
-    if (resultadoConteo === 'diferencia' || resultadoConteo === 'no_conforme') {
-      resumen.lineasConDiferencia += 1
-    } else if (resultadoConteo === 'conforme') {
-      resumen.lineasConformes += 1
-    }
+    resultadosPorNumero.set(numeroConteo, resumen)
   }
 
   for (const costo of listaCostos) {

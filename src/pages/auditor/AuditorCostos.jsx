@@ -8,7 +8,7 @@ import ReconteoNoManifestados from '../../components/ReconteoNoManifestados'
 import ValidacionApoyo from '../../components/ValidacionApoyo'
 import { supabase } from '../../supabaseClient'
 import { escucharCambiosCostos } from '../../services/sincronizacionCostos'
-import { filtrarListaCostos, formatoFechaCosto } from '../../utils/costosFiltros'
+import { filtrarListaCostos, formatoFechaCosto, formatoHoraCosto } from '../../utils/costosFiltros'
 
 function AuditorCostos({
   costos: costosProp = [],
@@ -572,8 +572,8 @@ function AuditorCostos({
                         </div>
                       </td>
 
-                      <td><span className="cost-date-value">{formatoFechaCosto(costo.created_at)}</span></td>
-                      <td><span className="cost-date-value">{formatoFechaCosto(costo.fecha_realizado)}</span></td>
+                      <td><span className="cost-date-value">{formatoFechaCosto(costo.created_at)}<small className="cost-date-time">{formatoHoraCosto(costo.created_at)}</small></span></td>
+                      <td><span className="cost-date-value">{formatoFechaCosto(costo.fecha_realizado)}<small className="cost-date-time">{formatoHoraCosto(costo.fecha_realizado)}</small></span></td>
 
                       {/* ESTADO */}
 
