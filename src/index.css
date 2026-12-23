@@ -1877,7 +1877,7 @@ body {
 .cost-list-search,.cost-date-filter>label,.cost-state-filter,.cost-result-filter{display:grid;gap:5px;min-width:0;}
 .cost-date-filter>label>span,.cost-state-filter>span,.cost-result-filter>span{color:var(--text-muted);font-size:11px;font-weight:700;}
 .cost-list-search input,.cost-date-filter input,.cost-state-filter select,.cost-result-filter select{min-width:0;height:42px;}
-.cost-date-filter{display:grid;grid-template-columns:minmax(130px,1fr) auto;align-items:end;gap:8px;min-width:0;}
+.cost-date-filter{display:grid;grid-template-columns:minmax(120px,1fr) auto auto;align-items:end;gap:8px;min-width:0;}
 .cost-date-mode{display:flex;gap:4px;padding:3px;border:1px solid var(--border-light);border-radius:10px;background:#f7f9fc;}
 .cost-date-mode button{min-height:34px;padding:5px 10px;border:0;border-radius:7px;background:transparent;color:var(--text-muted);box-shadow:none;font-size:11px;white-space:nowrap;}
 .cost-date-mode button.active{background:#fff;color:var(--primary-dark);box-shadow:var(--shadow-sm);}

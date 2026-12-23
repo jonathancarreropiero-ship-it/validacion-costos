@@ -15,6 +15,8 @@ export default function CostListFilters({
   onFechaChange,
   modoFecha,
   onModoFechaChange,
+  periodoFecha = 'dia',
+  onPeriodoFechaChange,
   estado = 'todos',
   resultado = 'todos',
   onResultadoChange,
@@ -25,7 +27,7 @@ export default function CostListFilters({
 }) {
   const hayFiltros = Boolean(busqueda || fecha || estado !== 'todos' || resultado !== 'todos')
   const costosEnContexto = Array.isArray(costos)
-    ? filtrarListaCostos(costos, { busqueda, fecha, modoFecha, estado, resultado: 'todos' })
+    ? filtrarListaCostos(costos, { busqueda, fecha, modoFecha, periodoFecha, estado, resultado: 'todos' })
     : null
   const resultadosDisponibles = costosEnContexto
     ? new Set(costosEnContexto.map(obtenerCategoriaResultadoCosto))
@@ -76,7 +78,7 @@ export default function CostListFilters({
         <label>
           <span>Fecha</span>
           <input
-            type="date"
+            type={periodoFecha === 'mes' ? 'month' : 'date'}
             value={fecha}
             onChange={event => onFechaChange(event.target.value)}
             aria-label="Filtrar costos por fecha"
@@ -100,6 +102,12 @@ export default function CostListFilters({
             Realizado
           </button>
         </div>
+        {onPeriodoFechaChange && (
+          <div className="cost-date-mode cost-date-period-mode" role="group" aria-label="Periodo de fecha">
+            <button type="button" className={periodoFecha === 'dia' ? 'active' : ''} aria-pressed={periodoFecha === 'dia'} onClick={() => onPeriodoFechaChange('dia')}>Día</button>
+            <button type="button" className={periodoFecha === 'mes' ? 'active' : ''} aria-pressed={periodoFecha === 'mes'} onClick={() => onPeriodoFechaChange('mes')}>Mes</button>
+          </div>
+        )}
       </div>
 
       {!ocultarResultados && controlResultado}

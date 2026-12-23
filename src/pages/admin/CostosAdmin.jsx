@@ -133,6 +133,7 @@ function CostosAdmin({ usuarioId }) {
   const [loading, setLoading] = useState(true)
   const [busqueda, setBusqueda] = useState('')
   const [fechaFiltro, setFechaFiltro] = useState('')
+  const [periodoFechaFiltro, setPeriodoFechaFiltro] = useState('dia')
   const [modoFechaFiltro, setModoFechaFiltro] = useState('subido')
   const [estadoFiltro, setEstadoFiltro] = useState('todos')
   const [resultadoFiltro, setResultadoFiltro] = useState('todos')
@@ -164,7 +165,8 @@ function CostosAdmin({ usuarioId }) {
     if (!costosFiltrados.length || exportandoCostos) return
     setExportandoCostos(true)
     try {
-      const XLSX = await import('xlsx')
+      const moduloXLSX = await import('@sitelevelai/xlsx-js-style')
+      const XLSX = moduloXLSX.default || moduloXLSX
       const idsCostos = costosFiltrados.map(costo => Number(costo.id))
       const { data: detalles, error: errorDetalles } = await supabase
         .from('detalle_costos')
@@ -198,10 +200,13 @@ function CostosAdmin({ usuarioId }) {
       }
 
       const conteosPorCosto = new Map()
+      const rondasPorCosto = new Map()
       for (const conteo of conteos) {
         const detalle = detallesPorId.get(String(conteo.detalle_costo_id))
         if (!detalle) continue
         const clave = String(detalle.costo_id)
+        if (!rondasPorCosto.has(clave)) rondasPorCosto.set(clave, new Set())
+        rondasPorCosto.get(clave).add(Number(conteo.numero_conteo))
         const ultimo = conteosPorCosto.get(clave)
         if (!ultimo || Number(conteo.numero_conteo) > ultimo.numero) {
           conteosPorCosto.set(clave, { numero: Number(conteo.numero_conteo), fecha: conteo.created_at })
@@ -225,12 +230,25 @@ function CostosAdmin({ usuarioId }) {
         if (!error && data) correos.set(id, data)
       }))
       const costosPorId = new Map(costosFiltrados.map(costo => [String(costo.id), costo]))
-      const resumen = costosFiltrados.map(costo => ({
-        'Número de costo': costo.numero_costo,
-        'Último conteo realizado': conteosPorCosto.get(String(costo.id))?.numero ?? 'Sin conteo',
-        'Fecha del conteo': formatoFechaCosto(conteosPorCosto.get(String(costo.id))?.fecha),
-        'Resultado actual': costo.validado_por_apoyo ? 'Validado por apoyo' : costo.resultado === 'conforme' ? 'Conforme' : costo.resultado ? 'No conforme' : 'Pendiente'
-      }))
+      const resumen = costosFiltrados.map(costo => {
+        const ultimo = conteosPorCosto.get(String(costo.id))
+        const resultado = costo.validado_por_apoyo
+          ? 'Validado por apoyo'
+          : costo.resultado === 'conforme'
+            ? 'Conforme'
+            : costo.resultado
+              ? 'No conforme'
+              : 'Pendiente'
+        return [
+          costo.numero_costo ?? '',
+          ultimo?.numero ?? 'Sin conteo',
+          rondasPorCosto.get(String(costo.id))?.size ?? 0,
+          formatoFechaCosto(ultimo?.fecha),
+          formatoHoraCosto(ultimo?.fecha),
+          costo.estado === 'terminado' ? 'Terminado' : costo.estado === 'en_proceso' ? 'En proceso' : costo.estado || 'Pendiente',
+          resultado
+        ]
+      })
       const detalleExportacion = ultimosConteos.map(conteo => {
         const detalle = detallesPorId.get(String(conteo.detalle_costo_id))
         const costo = costosPorId.get(String(detalle.costo_id))
@@ -238,28 +256,153 @@ function CostosAdmin({ usuarioId }) {
         const suma = cantidades.reduce((total, item) => total + Number(item.cantidad || 0), 0)
         const factorPlantilla = Number(detalle.factor) > 0 ? Number(detalle.factor) : 1
         const factorAplicado = Number(conteo.factor) > 0 ? Number(conteo.factor) : factorPlantilla
-        return {
-          'Número de costo': costo?.numero_costo ?? '',
-          'Conteo': Number(conteo.numero_conteo),
-          'SKU': detalle.sku,
-          'Descripción': detalle.descripcion,
-          'UM': detalle.um,
-          'Ubicación': detalle.ubicacion,
-          'Cantidad física': Number(detalle.cantidad_fisica || 0),
-          'Cantidades ingresadas': cantidades.map(item => item.cantidad).join(' + '),
-          'Suma de cantidades': Number(conteo.cantidad_total ?? suma),
-          'Factor de plantilla': factorPlantilla,
-          'Factor aplicado': factorAplicado,
-          'Factor modificado': factorPlantilla !== factorAplicado ? 'Sí' : 'No',
-          'Resultado final': Number(conteo.cantidad_final || 0),
-          'Resultado': conteo.resultado === 'conforme' ? 'Conforme' : conteo.resultado ? 'No conforme' : 'Pendiente',
-          'Auditor': correos.get(String(conteo.auditor_id)) || ''
+        return [
+          costo?.numero_costo ?? '',
+          Number(conteo.numero_conteo),
+          rondasPorCosto.get(String(detalle.costo_id))?.size ?? 0,
+          formatoFechaCosto(conteo.created_at),
+          formatoHoraCosto(conteo.created_at),
+          detalle.sku || '',
+          detalle.descripcion || '',
+          detalle.um || '',
+          detalle.ubicacion || '',
+          Number(detalle.cantidad_fisica || 0),
+          cantidades.map(item => item.cantidad).join(' + '),
+          Number(conteo.cantidad_total ?? suma),
+          factorPlantilla,
+          factorAplicado,
+          factorPlantilla !== factorAplicado ? 'Sí' : 'No',
+          Number(conteo.cantidad_final || 0),
+          conteo.resultado === 'conforme' ? 'Conforme' : conteo.resultado ? 'No conforme' : 'Pendiente',
+          correos.get(String(conteo.auditor_id)) || ''
+        ]
+      }).sort((a, b) => String(a[0]).localeCompare(String(b[0]), 'es', { numeric: true }) || String(a[5]).localeCompare(String(b[5]), 'es', { numeric: true }))
+
+      const color = {
+        navy: 'FF173B72',
+        blue: 'FF2D5EAA',
+        pale: 'FFEAF1FB',
+        paleAlt: 'FFF5F8FD',
+        border: 'FFD4DFEF',
+        white: 'FFFFFFFF',
+        text: 'FF1E3150',
+        green: 'FFE7F6EE',
+        greenText: 'FF14734B',
+        red: 'FFFFEFEC',
+        redText: 'FFA33D38',
+        amber: 'FFFFF4D6',
+        amberText: 'FF8A5A00'
+      }
+      const borderBottom = { style: 'thin', color: { rgb: color.border } }
+      const styleRange = (sheet, range, styleForCell) => {
+        const bounds = XLSX.utils.decode_range(range)
+        for (let row = bounds.s.r; row <= bounds.e.r; row += 1) {
+          for (let column = bounds.s.c; column <= bounds.e.c; column += 1) {
+            const address = XLSX.utils.encode_cell({ r: row, c: column })
+            const cell = sheet[address] || { t: 's', v: '' }
+            cell.s = typeof styleForCell === 'function' ? styleForCell(row, column, cell) : styleForCell
+            sheet[address] = cell
+          }
         }
+      }
+      const titleStyle = {
+        fill: { patternType: 'solid', fgColor: { rgb: color.navy } },
+        font: { name: 'Aptos Display', bold: true, color: { rgb: color.white }, sz: 16 },
+        alignment: { vertical: 'center', horizontal: 'left' }
+      }
+      const subtitleStyle = {
+        fill: { patternType: 'solid', fgColor: { rgb: color.pale } },
+        font: { name: 'Aptos', color: { rgb: color.text }, sz: 10 },
+        alignment: { vertical: 'center', horizontal: 'left', wrapText: true },
+        border: { bottom: borderBottom }
+      }
+      const headerStyle = {
+        fill: { patternType: 'solid', fgColor: { rgb: color.blue } },
+        font: { name: 'Aptos', bold: true, color: { rgb: color.white }, sz: 10 },
+        alignment: { vertical: 'center', horizontal: 'center', wrapText: true },
+        border: { bottom: { style: 'medium', color: { rgb: color.navy } } }
+      }
+      const bodyStyle = (row, column) => ({
+        fill: { patternType: 'solid', fgColor: { rgb: row % 2 === 0 ? color.paleAlt : color.white } },
+        font: { name: 'Aptos', color: { rgb: color.text }, sz: 10, bold: column === 0 },
+        alignment: { vertical: 'center', horizontal: 'left', wrapText: true },
+        border: { bottom: borderBottom }
       })
+
+      const fechaGeneracion = new Intl.DateTimeFormat('es-PE', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date())
+      const resumenSheet = XLSX.utils.aoa_to_sheet([
+        [`RESUMEN DE COSTOS · ${costosFiltrados.length} REGISTROS`],
+        [`Último conteo registrado por costo · Exportado: ${fechaGeneracion}`],
+        ['Número de costo', 'Último conteo realizado', 'Cantidad de conteos realizados', 'Fecha', 'Hora', 'Estado', 'Resultado'],
+        ...resumen
+      ])
+      const ultimaFilaResumen = Math.max(3, resumen.length + 3)
+      resumenSheet['!ref'] = `A1:G${ultimaFilaResumen}`
+      resumenSheet['!autofilter'] = { ref: `A3:G${ultimaFilaResumen}` }
+      resumenSheet['!cols'] = [{ wch: 18 }, { wch: 22 }, { wch: 30 }, { wch: 16 }, { wch: 12 }, { wch: 32 }, { wch: 24 }]
+      resumenSheet['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 6 } }, { s: { r: 1, c: 0 }, e: { r: 1, c: 6 } }]
+      styleRange(resumenSheet, 'A1:G1', titleStyle)
+      styleRange(resumenSheet, 'A2:G2', subtitleStyle)
+      styleRange(resumenSheet, 'A3:G3', headerStyle)
+      if (resumen.length) {
+        styleRange(resumenSheet, `A4:G${ultimaFilaResumen}`, (row, column, cell) => {
+          const style = bodyStyle(row, column)
+          if (column === 6 && cell.v) {
+            const conforme = cell.v === 'Conforme'
+            style.fill = { patternType: 'solid', fgColor: { rgb: conforme ? color.green : cell.v === 'Pendiente' ? color.pale : color.red } }
+            style.font = { name: 'Aptos', bold: true, color: { rgb: conforme ? color.greenText : cell.v === 'Pendiente' ? color.text : color.redText }, sz: 10 }
+          }
+          return style
+        })
+      }
+      resumenSheet['!rows'] = [{ hpt: 32 }, { hpt: 24 }, { hpt: 30 }, ...Array.from({ length: resumen.length }, () => ({ hpt: 24 }))]
+      resumenSheet['!views'] = [{ showGridLines: false, state: 'frozen', ySplit: 3 }]
+
+      const detalleSheet = XLSX.utils.aoa_to_sheet([
+        [`DETALLE DEL ÚLTIMO CONTEO · ${costosFiltrados.length} COSTOS`],
+        [`Incluye las líneas del conteo más reciente disponible por costo · Exportado: ${fechaGeneracion}`],
+        ['Número de costo', 'Conteo realizado', 'Conteos realizados por costo', 'Fecha', 'Hora', 'SKU', 'Descripción', 'UM', 'Ubicación', 'Cantidad física', 'Cantidades ingresadas', 'Suma de cantidades', 'Factor plantilla', 'Factor aplicado', 'Factor modificado', 'Resultado final', 'Resultado', 'Auditor'],
+        ...detalleExportacion
+      ])
+      const ultimaFilaDetalle = Math.max(3, detalleExportacion.length + 3)
+      detalleSheet['!ref'] = `A1:R${ultimaFilaDetalle}`
+      detalleSheet['!autofilter'] = { ref: `A3:R${ultimaFilaDetalle}` }
+      detalleSheet['!cols'] = [
+        { wch: 16 }, { wch: 17 }, { wch: 26 }, { wch: 15 }, { wch: 10 }, { wch: 18 },
+        { wch: 40 }, { wch: 10 }, { wch: 18 }, { wch: 16 }, { wch: 23 }, { wch: 19 },
+        { wch: 16 }, { wch: 15 }, { wch: 16 }, { wch: 17 }, { wch: 16 }, { wch: 32 }
+      ]
+      detalleSheet['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 17 } }, { s: { r: 1, c: 0 }, e: { r: 1, c: 17 } }]
+      styleRange(detalleSheet, 'A1:R1', titleStyle)
+      styleRange(detalleSheet, 'A2:R2', subtitleStyle)
+      styleRange(detalleSheet, 'A3:R3', headerStyle)
+      if (detalleExportacion.length) {
+        styleRange(detalleSheet, `A4:R${ultimaFilaDetalle}`, (row, column, cell) => {
+          const style = bodyStyle(row, column)
+          if ([9, 11, 12, 13, 15].includes(column)) {
+            style.alignment.horizontal = 'right'
+            style.numFmt = '#,##0.##;[Red]-#,##0.##;–'
+          }
+          if (column === 14 && cell.v === 'Sí') {
+            style.fill = { patternType: 'solid', fgColor: { rgb: color.amber } }
+            style.font = { name: 'Aptos', bold: true, color: { rgb: color.amberText }, sz: 10 }
+          }
+          if (column === 16 && cell.v) {
+            const conforme = cell.v === 'Conforme'
+            style.fill = { patternType: 'solid', fgColor: { rgb: conforme ? color.green : cell.v === 'Pendiente' ? color.pale : color.red } }
+            style.font = { name: 'Aptos', bold: true, color: { rgb: conforme ? color.greenText : cell.v === 'Pendiente' ? color.text : color.redText }, sz: 10 }
+            style.alignment.horizontal = 'center'
+          }
+          return style
+        })
+      }
+      detalleSheet['!rows'] = [{ hpt: 32 }, { hpt: 24 }, { hpt: 34 }, ...Array.from({ length: detalleExportacion.length }, () => ({ hpt: 22 }))]
+      detalleSheet['!views'] = [{ showGridLines: false, state: 'frozen', ySplit: 3 }]
+
       const libro = XLSX.utils.book_new()
-      XLSX.utils.book_append_sheet(libro, XLSX.utils.json_to_sheet(resumen), 'Costos filtrados')
-      XLSX.utils.book_append_sheet(libro, XLSX.utils.json_to_sheet(detalleExportacion), 'Último conteo')
-      XLSX.writeFile(libro, `costos_${new Date().toISOString().slice(0, 10)}.xlsx`)
+      XLSX.utils.book_append_sheet(libro, resumenSheet, 'Resumen')
+      XLSX.utils.book_append_sheet(libro, detalleSheet, 'Último conteo')
+      XLSX.writeFile(libro, `costos_ultimo_conteo_${new Date().toISOString().slice(0, 10)}.xlsx`)
     } catch (error) {
       console.error('No se pudieron exportar los costos filtrados:', error)
       mostrarAviso(error?.message || 'No se pudieron exportar los costos.')
@@ -1231,6 +1374,7 @@ function CostosAdmin({ usuarioId }) {
     busqueda,
     fecha: fechaFiltro,
     modoFecha: modoFechaFiltro,
+    periodoFecha: periodoFechaFiltro,
     estado: estadoFiltro,
     resultado: resultadoFiltro
   })
@@ -1239,6 +1383,7 @@ function CostosAdmin({ usuarioId }) {
   function limpiarFiltrosLista() {
     manejarBusqueda('')
     setFechaFiltro('')
+    setPeriodoFechaFiltro('dia')
     setModoFechaFiltro('subido')
     setEstadoFiltro('todos')
     setResultadoFiltro('todos')
@@ -1317,7 +1462,7 @@ function CostosAdmin({ usuarioId }) {
       <div className="admin-list-actions" aria-label="Acciones de costos filtrados">
         <span className="admin-list-actions-context">{costosFiltrados.length} {costosFiltrados.length === 1 ? 'costo coincide' : 'costos coinciden'} con los filtros</span>
         <div className="admin-list-actions-buttons">
-          <button type="button" className="btn btn-sm btn-outline-primary" onClick={exportarCostosFiltrados} disabled={!costosFiltrados.length || exportandoCostos}>{exportandoCostos ? 'Preparando archivo…' : 'Exportar último conteo'}</button>
+          <button type="button" className="btn btn-sm btn-outline-primary" onClick={exportarCostosFiltrados} disabled={!costosFiltrados.length || exportandoCostos}>{exportandoCostos ? 'Preparando archivo…' : 'Exportar'}</button>
           <button type="button" className="btn btn-sm btn-outline-danger" onClick={() => setCostosPorEliminar([...costosFiltrados])} disabled={!costosFiltrados.length || eliminandoCostos}>Eliminar costos ({costosFiltrados.length})</button>
         </div>
       </div>
@@ -1328,6 +1473,11 @@ function CostosAdmin({ usuarioId }) {
           busqueda={busqueda}
           fecha={fechaFiltro}
           modoFecha={modoFechaFiltro}
+          periodoFecha={periodoFechaFiltro}
+          onPeriodoFechaChange={periodo => {
+            setFechaFiltro(actual => periodo === 'mes' ? actual.slice(0, 7) : actual ? `${actual.slice(0, 7)}-01` : '')
+            setPeriodoFechaFiltro(periodo)
+          }}
           estado={estadoFiltro}
           resultado={resultadoFiltro}
           onResultadoChange={setResultadoFiltro}
@@ -1347,6 +1497,11 @@ function CostosAdmin({ usuarioId }) {
           onFechaChange={setFechaFiltro}
           modoFecha={modoFechaFiltro}
           onModoFechaChange={setModoFechaFiltro}
+          periodoFecha={periodoFechaFiltro}
+          onPeriodoFechaChange={periodo => {
+            setFechaFiltro(actual => periodo === 'mes' ? actual.slice(0, 7) : actual ? `${actual.slice(0, 7)}-01` : '')
+            setPeriodoFechaFiltro(periodo)
+          }}
           estado={estadoFiltro}
           resultado={resultadoFiltro}
           onResultadoChange={setResultadoFiltro}

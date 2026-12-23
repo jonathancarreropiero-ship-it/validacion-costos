@@ -38,7 +38,7 @@ export function formatoFechaCosto(valor) {
   }).format(fecha)
 }
 
-export function filtrarListaCostos(costos, { busqueda, fecha, modoFecha, estado, resultado }) {
+export function filtrarListaCostos(costos, { busqueda, fecha, modoFecha, periodoFecha = 'dia', estado, resultado }) {
   const texto = String(busqueda || '').trim().toLowerCase()
 
   return (costos || []).filter(costo => {
@@ -53,9 +53,11 @@ export function filtrarListaCostos(costos, { busqueda, fecha, modoFecha, estado,
     if (modoFecha === 'realizado') {
       const resultado = normalizarResultadoCosto(costo.resultado)
       if (!['conforme', 'no_conforme'].includes(resultado)) return false
-      if (fecha && obtenerFechaLocal(costo.fecha_realizado) !== fecha) return false
-    } else if (fecha && obtenerFechaLocal(costo.created_at) !== fecha) {
-      return false
+      const fechaCosto = obtenerFechaLocal(costo.fecha_realizado)
+      if (fecha && (periodoFecha === 'mes' ? !fechaCosto.startsWith(`${fecha}-`) : fechaCosto !== fecha)) return false
+    } else {
+      const fechaCosto = obtenerFechaLocal(costo.created_at)
+      if (fecha && (periodoFecha === 'mes' ? !fechaCosto.startsWith(`${fecha}-`) : fechaCosto !== fecha)) return false
     }
 
     return true
